@@ -1311,6 +1311,7 @@ private fun PinnedAiWidgetBanner(
 }
 
 private fun builtInIconFor(action: BuiltInTileAction): ImageVector = when (action) {
+    BuiltInTileAction.SMARTTUBE_CINEMA -> Icons.Rounded.PlayCircleFilled
     BuiltInTileAction.BUTTON_MAPPER -> Icons.Rounded.Gamepad
     BuiltInTileAction.FILE_BROWSER -> Icons.Rounded.FolderOpen
     BuiltInTileAction.VIDEO_PLAYER -> Icons.Rounded.PlayCircleFilled

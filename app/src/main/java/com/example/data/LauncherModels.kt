@@ -94,6 +94,7 @@ data class VideoEncoderUiState(
 
 enum class BuiltInTileAction {
     NONE,
+    SMARTTUBE_CINEMA,
     BUTTON_MAPPER,
     FILE_BROWSER,
     VIDEO_PLAYER,
@@ -332,6 +333,7 @@ enum class VoiceLocaleOption(val tag: String, val label: String, val shortCode: 
 
 enum class MappedActionType(val label: String) {
     NONE("Unassigned"),
+    OPEN_SMARTTUBE_CINEMA("Open Inbuilt SmartTube Cinema"),
     OPEN_SEARCH("Open Search & Mobile Apps"),
     OPEN_VOICE("Open Voice Engine"),
     OPEN_AI_STUDIO("Open AI Studio"),
@@ -341,18 +343,32 @@ enum class MappedActionType(val label: String) {
     OPEN_TV_CLEANER("Open Clear Storage & Performance"),
     OPEN_APP_HUB("Open Aptoide & SmartTube"),
     OPEN_GUIDANCE_VIDEO("Open Guidance Video"),
+    TOGGLE_CINEMA_AI("Toggle AI Cinema Lighting & Bass"),
+    TOGGLE_SLOW_MOTION("Toggle SmartTube Slow-Motion"),
+    TRIGGER_VEHICLE_CRASH_FX("Test Car-Crash Shake & Action FX"),
     LAUNCH_APP("Launch Installed App")
 }
 
 data class ButtonMappingEntry(
     val keyCode: Int,
     val keyName: String,
+    val pressCount: Int = 1, // 1 = Single Press, 2 = Double Press, 3 = Triple Press
     val actionType: MappedActionType = MappedActionType.NONE,
     val targetPackage: String = "",
     val targetLabel: String = ""
-)
+) {
+    val slotId: String get() = "${keyCode}_x${pressCount.coerceIn(1, 3)}"
+
+    fun pressLabel(): String = when (pressCount.coerceIn(1, 3)) {
+        1 -> "1x Single Press"
+        2 -> "2x Double Press"
+        else -> "3x Triple Press"
+    }
+}
 
 object ProtectedRemoteKeys {
+    const val REMAPPER_SCHEMA_VERSION = 2
+
     val protectedKeyCodes: Set<Int> = setOf(
         KeyEvent.KEYCODE_DPAD_UP,
         KeyEvent.KEYCODE_DPAD_DOWN,
@@ -370,17 +386,80 @@ object ProtectedRemoteKeys {
     )
 
     val defaultRemappableKeys: List<ButtonMappingEntry> = listOf(
-        ButtonMappingEntry(KeyEvent.KEYCODE_MENU, "MENU Key", MappedActionType.OPEN_SETTINGS),
-        ButtonMappingEntry(KeyEvent.KEYCODE_SEARCH, "SEARCH / Mic Key", MappedActionType.OPEN_VOICE),
-        ButtonMappingEntry(KeyEvent.KEYCODE_INFO, "INFO Key", MappedActionType.OPEN_TV_CLEANER),
-        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_RED, "RED Button", MappedActionType.OPEN_AI_STUDIO),
-        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_GREEN, "GREEN Button", MappedActionType.OPEN_FILE_BROWSER),
-        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_YELLOW, "YELLOW Button", MappedActionType.OPEN_VIDEO_PLAYER),
-        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_BLUE, "BLUE Button", MappedActionType.OPEN_APP_HUB),
-        ButtonMappingEntry(KeyEvent.KEYCODE_BUTTON_X, "Gamepad X", MappedActionType.OPEN_SEARCH),
-        ButtonMappingEntry(KeyEvent.KEYCODE_BUTTON_Y, "Gamepad Y", MappedActionType.OPEN_VOICE)
+        ButtonMappingEntry(KeyEvent.KEYCODE_MENU, "MENU Key", pressCount = 1, actionType = MappedActionType.OPEN_SETTINGS),
+        ButtonMappingEntry(KeyEvent.KEYCODE_MENU, "MENU Key", pressCount = 2, actionType = MappedActionType.OPEN_SMARTTUBE_CINEMA),
+        ButtonMappingEntry(KeyEvent.KEYCODE_SEARCH, "SEARCH / Mic Key", pressCount = 1, actionType = MappedActionType.OPEN_VOICE),
+        ButtonMappingEntry(KeyEvent.KEYCODE_INFO, "INFO Key", pressCount = 1, actionType = MappedActionType.TOGGLE_CINEMA_AI),
+        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_RED, "RED Button", pressCount = 1, actionType = MappedActionType.OPEN_SMARTTUBE_CINEMA),
+        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_RED, "RED Button", pressCount = 2, actionType = MappedActionType.TRIGGER_VEHICLE_CRASH_FX),
+        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_GREEN, "GREEN Button", pressCount = 1, actionType = MappedActionType.TOGGLE_SLOW_MOTION),
+        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_YELLOW, "YELLOW Button", pressCount = 1, actionType = MappedActionType.OPEN_VIDEO_PLAYER),
+        ButtonMappingEntry(KeyEvent.KEYCODE_PROG_BLUE, "BLUE Button", pressCount = 1, actionType = MappedActionType.OPEN_AI_STUDIO),
+        ButtonMappingEntry(KeyEvent.KEYCODE_BUTTON_X, "Gamepad X", pressCount = 1, actionType = MappedActionType.OPEN_SEARCH),
+        ButtonMappingEntry(KeyEvent.KEYCODE_BUTTON_Y, "Gamepad Y", pressCount = 1, actionType = MappedActionType.OPEN_VOICE)
     )
 }
+
+enum class CinemaSceneType(
+    val label: String,
+    val badge: String,
+    val accentHex: Long,
+    val secondaryHex: Long,
+    val recommendedSlowMoRate: Float,
+    val shakeIntensity: Float
+) {
+    AUTO_STANDARD(
+        label = "Cinema Room Surround",
+        badge = "CINEMA AI",
+        accentHex = 0xFF38BDF8,
+        secondaryHex = 0xFF1D4ED8,
+        recommendedSlowMoRate = 1.0f,
+        shakeIntensity = 0f
+    ),
+    ROMANTIC_SLOW_MO(
+        label = "Romantic Slow-Motion Scene",
+        badge = "ROMANCE • 0.75x SLOW-MO",
+        accentHex = 0xFFF43F5E,
+        secondaryHex = 0xFFF59E0B,
+        recommendedSlowMoRate = 0.75f,
+        shakeIntensity = 0f
+    ),
+    ACTION_KILLING(
+        label = "Action / Thriller Fight Scene",
+        badge = "ACTION • DEEP BASS",
+        accentHex = 0xFFEF4444,
+        secondaryHex = 0xFF991B1B,
+        recommendedSlowMoRate = 0.85f,
+        shakeIntensity = 0.42f
+    ),
+    VEHICLE_CRASH_FLIP(
+        label = "Vehicle Flip / Crash Impact",
+        badge = "CRASH SHAKE • MAX BASS",
+        accentHex = 0xFFFF5722,
+        secondaryHex = 0xFFFACC15,
+        recommendedSlowMoRate = 0.75f,
+        shakeIntensity = 1.0f
+    ),
+    DRAMATIC_BASS(
+        label = "Emotional / Deep Room Bass",
+        badge = "DEEP ROOM BASS",
+        accentHex = 0xFF6366F1,
+        secondaryHex = 0xFF0EA5E9,
+        recommendedSlowMoRate = 1.0f,
+        shakeIntensity = 0.12f
+    )
+}
+
+data class CinemaImmersionState(
+    val activeScene: CinemaSceneType = CinemaSceneType.AUTO_STANDARD,
+    val detectedAppLabel: String = "iHome Apple",
+    val detectedMediaTitle: String = "",
+    val slowMotionRate: Float = 1.0f,
+    val liveShakeIntensity: Float = 0f,
+    val liveBassLevel: Float = 0f,
+    val aiAnalysisNote: String = "AI Cinema Engine ready — auto-detects Romance, Action, Killing & Vehicle Crash scenes.",
+    val isAnalyzingWithGemini: Boolean = false
+)
 
 data class AiWidgetCard(
     val id: String,
@@ -474,6 +553,12 @@ data class LauncherSettingsState(
     val resolvedChannelId: String = "",
     val hiddenDockAppIds: Set<String> = emptySet(),
     val dockOrderIds: List<String> = emptyList(),
+    val cinemaAiAutoEnabled: Boolean = true,
+    val cinemaBassPercent: Int = 82,
+    val cinemaSurroundPercent: Int = 85,
+    val cinemaStereoBalance: Float = 0f, // -1.0 (Left) .. 0.0 (Center) .. +1.0 (Right)
+    val cinemaAutoSlowMoEnabled: Boolean = true,
+    val cinemaCrashShakeEnabled: Boolean = true,
     val buttonMappings: List<ButtonMappingEntry> = ProtectedRemoteKeys.defaultRemappableKeys,
     val numberShortcuts: List<NumberShortcutEntry> = NumberShortcutDefaults.defaultList,
     val pinnedAiWidget: AiWidgetCard? = null
@@ -645,6 +730,10 @@ sealed interface OverlayScreen {
         val videoId: String = CreatorLinks.GUIDANCE_VIDEO_ID,
         val title: String = "iHome Apple SmartTube Player",
         val isGuidanceFlow: Boolean = false
+    ) : OverlayScreen
+    data class SmartTubeCinema(
+        val initialQuery: String = "",
+        val initialVideoId: String = ""
     ) : OverlayScreen
     data object FileBrowser : OverlayScreen
     data object TvCleaner : OverlayScreen

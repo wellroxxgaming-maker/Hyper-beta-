@@ -76,6 +76,12 @@ class PreferencesRepository(private val context: Context) {
         val CLOCK_FORMAT_MODE = intPreferencesKey("clock_format_mode")
         val HIDDEN_DOCK_IDS = stringPreferencesKey("hidden_dock_ids")
         val DOCK_ORDER_IDS = stringPreferencesKey("dock_order_ids")
+        val CINEMA_AI_AUTO = booleanPreferencesKey("cinema_ai_auto")
+        val CINEMA_BASS_PERCENT = intPreferencesKey("cinema_bass_percent")
+        val CINEMA_SURROUND_PERCENT = intPreferencesKey("cinema_surround_percent")
+        val CINEMA_STEREO_BALANCE = floatPreferencesKey("cinema_stereo_balance")
+        val CINEMA_AUTO_SLOW_MO = booleanPreferencesKey("cinema_auto_slow_mo")
+        val CINEMA_CRASH_SHAKE = booleanPreferencesKey("cinema_crash_shake")
         val BUTTON_MAPPINGS_JSON = stringPreferencesKey("button_mappings_json")
         val NUMBER_SHORTCUTS_JSON = stringPreferencesKey("number_shortcuts_json")
         val PINNED_AI_WIDGET_JSON = stringPreferencesKey("pinned_ai_widget_json")
@@ -179,6 +185,12 @@ class PreferencesRepository(private val context: Context) {
                 resolvedChannelId = prefs[Keys.RESOLVED_CHANNEL_ID] ?: "",
                 hiddenDockAppIds = hiddenDockIds,
                 dockOrderIds = dockOrderIds,
+                cinemaAiAutoEnabled = prefs[Keys.CINEMA_AI_AUTO] ?: true,
+                cinemaBassPercent = (prefs[Keys.CINEMA_BASS_PERCENT] ?: 82).coerceIn(0, 100),
+                cinemaSurroundPercent = (prefs[Keys.CINEMA_SURROUND_PERCENT] ?: 85).coerceIn(0, 100),
+                cinemaStereoBalance = (prefs[Keys.CINEMA_STEREO_BALANCE] ?: 0f).coerceIn(-1f, 1f),
+                cinemaAutoSlowMoEnabled = prefs[Keys.CINEMA_AUTO_SLOW_MO] ?: true,
+                cinemaCrashShakeEnabled = prefs[Keys.CINEMA_CRASH_SHAKE] ?: true,
                 buttonMappings = parseMappings(prefs[Keys.BUTTON_MAPPINGS_JSON]),
                 numberShortcuts = parseNumberShortcuts(prefs[Keys.NUMBER_SHORTCUTS_JSON]),
                 pinnedAiWidget = parseAiWidget(prefs[Keys.PINNED_AI_WIDGET_JSON])
@@ -438,6 +450,7 @@ class PreferencesRepository(private val context: Context) {
                 JSONObject().apply {
                     put("keyCode", entry.keyCode)
                     put("keyName", entry.keyName)
+                    put("pressCount", entry.pressCount.coerceIn(1, 3))
                     put("actionType", entry.actionType.name)
                     put("targetPackage", entry.targetPackage)
                     put("targetLabel", entry.targetLabel)
@@ -445,6 +458,59 @@ class PreferencesRepository(private val context: Context) {
             )
         }
         context.launcherDataStore.edit { it[Keys.BUTTON_MAPPINGS_JSON] = array.toString() }
+    }
+
+    suspend fun saveCinemaAudioSettings(
+        aiAutoEnabled: Boolean? = null,
+        bassPercent: Int? = null,
+        surroundPercent: Int? = null,
+        stereoBalance: Float? = null,
+        autoSlowMoEnabled: Boolean? = null,
+        crashShakeEnabled: Boolean? = null
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            if (aiAutoEnabled != null) prefs[Keys.CINEMA_AI_AUTO] = aiAutoEnabled
+            if (bassPercent != null) prefs[Keys.CINEMA_BASS_PERCENT] = bassPercent.coerceIn(0, 100)
+            if (surroundPercent != null) prefs[Keys.CINEMA_SURROUND_PERCENT] = surroundPercent.coerceIn(0, 100)
+            if (stereoBalance != null) prefs[Keys.CINEMA_STEREO_BALANCE] = stereoBalance.coerceIn(-1f, 1f)
+            if (autoSlowMoEnabled != null) prefs[Keys.CINEMA_AUTO_SLOW_MO] = autoSlowMoEnabled
+            if (crashShakeEnabled != null) prefs[Keys.CINEMA_CRASH_SHAKE] = crashShakeEnabled
+        }
+    }
+
+    fun exportMappingsJson(mappings: List<ButtonMappingEntry>): String {
+        val root = JSONObject().apply {
+            put("schemaVersion", ProtectedRemoteKeys.REMAPPER_SCHEMA_VERSION)
+            val arr = JSONArray()
+            mappings.forEach { entry ->
+                arr.put(
+                    JSONObject().apply {
+                        put("keyCode", entry.keyCode)
+                        put("keyName", entry.keyName)
+                        put("pressCount", entry.pressCount.coerceIn(1, 3))
+                        put("actionType", entry.actionType.name)
+                        put("targetPackage", entry.targetPackage)
+                        put("targetLabel", entry.targetLabel)
+                    }
+                )
+            }
+            put("mappings", arr)
+        }
+        return root.toString()
+    }
+
+    suspend fun importMappingsJson(raw: String): Int {
+        val parsed = runCatching {
+            val trimmed = raw.trim()
+            val arrayJson = if (trimmed.startsWith("{")) {
+                JSONObject(trimmed).optJSONArray("mappings")?.toString()
+            } else {
+                trimmed
+            }
+            parseMappings(arrayJson)
+        }.getOrNull() ?: return 0
+        saveButtonMappings(parsed)
+        return parsed.size
     }
 
     suspend fun savePinnedAiWidget(widget: AiWidgetCard?) {
@@ -481,6 +547,7 @@ class PreferencesRepository(private val context: Context) {
                     ButtonMappingEntry(
                         keyCode = keyCode,
                         keyName = obj.optString("keyName", "Key $keyCode"),
+                        pressCount = obj.optInt("pressCount", 1).coerceIn(1, 3),
                         actionType = action,
                         targetPackage = obj.optString("targetPackage", ""),
                         targetLabel = obj.optString("targetLabel", "")

@@ -364,6 +364,94 @@ class AiStudioRepository(private val context: Context) {
         val replyText: String
     )
 
+    private val cinemaSceneSchema = Schema.obj(
+        properties = mapOf(
+            "sceneType" to Schema.string(
+                description = "One of: AUTO_STANDARD, ROMANTIC_SLOW_MO, ACTION_KILLING, VEHICLE_CRASH_FLIP, DRAMATIC_BASS"
+            ),
+            "bassPercent" to Schema.integer(description = "Recommended deep bass boost 45..100"),
+            "surroundPercent" to Schema.integer(description = "Recommended 3D room surround level 50..100"),
+            "slowMoRate" to Schema.double(description = "Recommended playback speed: 0.75 for romantic/impact slow-mo, 0.85 for tense action, 1.0 for normal"),
+            "shakeIntensity" to Schema.double(description = "Screen shake 0.0..1.0 (use 0.9-1.0 for car crash/vehicle flip, 0.4 for action/killing, 0.0 for romance)"),
+            "reason" to Schema.string(description = "Short 1-sentence explanation of why this cinema lighting/audio/shake profile fits")
+        )
+    )
+
+    private val primaryCinemaModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = cinemaSceneSchema
+                maxOutputTokens = 512
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            },
+            systemInstruction = content {
+                text(
+                    "You are the Real-Time Cinema Scene AI inside iHome Apple / SmartTube Cinema. " +
+                        "Given a movie/video title or launched Android TV app name, predict the best Cinema Scene Profile: " +
+                        "VEHICLE_CRASH_FLIP (car chases, vehicle flipping, stunts, crashes -> high bass, strong screen shake, amber/red flash), " +
+                        "ACTION_KILLING (action movies, thriller fights, shooting/killing scenes -> deep bass, crimson edge light, moderate shake), " +
+                        "ROMANTIC_SLOW_MO (romantic scenes, love songs, emotional drama -> rose-gold glow, smooth 0.75x slow motion, warm surround), " +
+                        "DRAMATIC_BASS (music/concerts/intense drama), or AUTO_STANDARD."
+                )
+            }
+        )
+    }
+
+    private val fallbackCinemaModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = cinemaSceneSchema
+                maxOutputTokens = 512
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            }
+        )
+    }
+
+    data class GeminiCinemaProfile(
+        val sceneType: com.example.data.CinemaSceneType,
+        val bassPercent: Int,
+        val surroundPercent: Int,
+        val slowMoRate: Float,
+        val shakeIntensity: Float,
+        val reason: String
+    )
+
+    suspend fun analyzeCinemaSceneWithGemini(
+        mediaTitle: String,
+        appLabel: String,
+        localeTag: String
+    ): GeminiCinemaProfile {
+        val langHint = when (localeTag) {
+            "ml-IN" -> "Write 'reason' in brief Malayalam or English."
+            "hi-IN" -> "Write 'reason' in brief Hindi or English."
+            else -> "Write 'reason' in brief English."
+        }
+        val prompt = "$langHint Active TV App: \"$appLabel\". Playing Video/Query: \"$mediaTitle\". Pick the exact CinemaSceneType and audio/lighting/shake profile."
+        val rawJson = runWithFallback(primaryCinemaModel, fallbackCinemaModel) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                sb.append(chunk.text.orEmpty())
+            }
+            sb.toString().trim()
+        }
+        val obj = JSONObject(rawJson)
+        val sceneName = obj.optString("sceneType", "AUTO_STANDARD").uppercase()
+        val parsedScene = com.example.data.CinemaSceneType.entries.firstOrNull { it.name == sceneName }
+            ?: com.example.data.CinemaSceneType.AUTO_STANDARD
+        return GeminiCinemaProfile(
+            sceneType = parsedScene,
+            bassPercent = obj.optInt("bassPercent", 82).coerceIn(40, 100),
+            surroundPercent = obj.optInt("surroundPercent", 85).coerceIn(45, 100),
+            slowMoRate = obj.optDouble("slowMoRate", parsedScene.recommendedSlowMoRate.toDouble()).toFloat().coerceIn(0.5f, 1.25f),
+            shakeIntensity = obj.optDouble("shakeIntensity", parsedScene.shakeIntensity.toDouble()).toFloat().coerceIn(0f, 1f),
+            reason = obj.optString("reason", "${parsedScene.label} profile active for $appLabel.").trim()
+        )
+    }
+
     private fun parseHexColor(hex: String): Long {
         return try {
             val clean = hex.trim().removePrefix("#")

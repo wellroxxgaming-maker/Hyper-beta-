@@ -27,10 +27,21 @@ class InstalledAppsRepository(private val context: Context) {
 
     private val builtInTvTiles: List<LauncherAppItem> = listOf(
         LauncherAppItem(
+            id = "builtin_smarttube_cinema",
+            packageName = "builtin.smarttube_cinema",
+            label = "SmartTube Cinema",
+            subtitle = "AI Scenes • Slow-Mo • Bass",
+            isTvApp = true,
+            isBuiltInUtility = true,
+            builtInAction = BuiltInTileAction.SMARTTUBE_CINEMA,
+            accentColor = 0xFFEF4444,
+            secondaryColor = 0xFF141414
+        ),
+        LauncherAppItem(
             id = "builtin_button_mapper",
             packageName = "builtin.button_mapper",
             label = "Button Remap",
-            subtitle = "Remote & Boot Keys",
+            subtitle = "1x/2x/3x Key & Boot Map",
             isTvApp = true,
             isBuiltInUtility = true,
             builtInAction = BuiltInTileAction.BUTTON_MAPPER,

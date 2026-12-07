@@ -52,6 +52,7 @@ import com.example.ui.overlays.OnboardingOverlay
 import com.example.ui.overlays.ScreenSaverOverlay
 import com.example.ui.overlays.SearchOverlay
 import com.example.ui.overlays.SideSettingsMenu
+import com.example.ui.overlays.SmartTubeCinemaOverlay
 import com.example.ui.overlays.SpeedTestOverlay
 import com.example.ui.overlays.TvCleanerOverlay
 import com.example.ui.overlays.VideoPlayerOverlay
@@ -146,6 +147,7 @@ private fun IHomeAppleTvLauncherRoot(viewModel: LauncherViewModel) {
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val audioBeatLevel by viewModel.audioBeatLevel.collectAsStateWithLifecycle()
     val companionBridge by viewModel.companionBridgeState.collectAsStateWithLifecycle()
+    val cinemaImmersionState by viewModel.cinemaImmersionState.collectAsStateWithLifecycle()
     val numberBufferHud by viewModel.numberBufferHud.collectAsStateWithLifecycle()
 
     // FIXED Safe Mode <-> Performance Mode Switch:
@@ -325,6 +327,19 @@ private fun IHomeAppleTvLauncherRoot(viewModel: LauncherViewModel) {
                     onFinish = viewModel::closeOverlay
                 )
 
+                is OverlayScreen.SmartTubeCinema -> SmartTubeCinemaOverlay(
+                    initialQuery = screen.initialQuery,
+                    initialVideoId = screen.initialVideoId,
+                    settings = settings,
+                    cinemaState = cinemaImmersionState,
+                    onAnalyzeMediaWithGemini = { title -> viewModel.analyzeCinemaMediaWithGemini(title) },
+                    onSelectCinemaScene = viewModel::selectCinemaScene,
+                    onUpdateCinemaAudio = viewModel::updateCinemaAudioSettings,
+                    onSetSlowMotionRate = viewModel::setCinemaSlowMotionRate,
+                    onOpenButtonMapper = { viewModel.openOverlay(OverlayScreen.ButtonMapper) },
+                    onClose = viewModel::closeOverlay
+                )
+
                 OverlayScreen.Onboarding -> OnboardingOverlay(
                     selectedProfile = settings.userProfile,
                     selectedLocale = settings.voiceLocale,
@@ -404,7 +419,9 @@ private fun IHomeAppleTvLauncherRoot(viewModel: LauncherViewModel) {
                     installedApps = allTvApps + mobileApps,
                     lastCapturedKey = lastCapturedKey,
                     onUpdateMapping = viewModel::updateButtonMapping,
+                    onDeleteMapping = viewModel::deleteButtonMapping,
                     onSetLaunchOnBoot = viewModel::setLaunchOnBootApp,
+                    onOpenSmartTubeCinema = { viewModel.openOverlay(OverlayScreen.SmartTubeCinema()) },
                     onResetDefaults = viewModel::resetButtonMappings,
                     onClose = viewModel::closeOverlay
                 )

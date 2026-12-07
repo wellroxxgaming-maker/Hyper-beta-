@@ -22,6 +22,8 @@ import com.example.data.BluetoothSpeakerStatus
 import com.example.data.BuiltInTileAction
 import com.example.data.ButtonMappingEntry
 import com.example.data.ChannelVideoAlert
+import com.example.data.CinemaImmersionState
+import com.example.data.CinemaSceneType
 import com.example.data.CleanReport
 import com.example.data.CleanYourTvWallpapers
 import com.example.data.ClearStoragePerformanceEngine
@@ -259,8 +261,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val audioBeatLevel: StateFlow<Float> = audioBeatVisualizerEngine.beatLevel
     val companionBridgeState: StateFlow<CompanionBridgeState> = companionServer.state
 
+    private val _cinemaImmersionState = MutableStateFlow(CinemaImmersionState())
+    val cinemaImmersionState: StateFlow<CinemaImmersionState> = _cinemaImmersionState.asStateFlow()
+
     private val _numberBufferHud = MutableStateFlow<String?>(null)
     val numberBufferHud: StateFlow<String?> = _numberBufferHud.asStateFlow()
+
+    private var multiPressKeyCode: Int = -1
+    private var multiPressCount: Int = 0
+    private var multiPressJob: Job? = null
+    private var cinemaGeminiJob: Job? = null
 
     private var lastSpokenText: String = ""
     private var lastSpokenAtMs: Long = 0L
@@ -331,19 +341,50 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 syncLiveWallpaperAudio(current)
                 syncCrossAppEdgeOverlay(current)
                 syncSceneAudioDsp(current)
-                audioBeatVisualizerEngine.setActive(
-                    _isLauncherForeground.value && (current.partyModeEnabled || current.musicModeEnabled)
+                val wantAudioViz = _isLauncherForeground.value && (
+                    current.partyModeEnabled ||
+                        current.musicModeEnabled ||
+                        current.cinematicModeEnabled ||
+                        current.cinemaAiAutoEnabled ||
+                        _activeOverlay.value is OverlayScreen.SmartTubeCinema
+                    )
+                audioBeatVisualizerEngine.setActive(wantAudioViz)
+            }
+        }
+        // Live real-time audio-transient Cinema Scene AI collector (Car Crash / Action / Romantic Slow-Mo)
+        viewModelScope.launch {
+            audioBeatVisualizerEngine.detectedAudioScene.collect { liveScene ->
+                val current = settings.value
+                if (!current.cinemaAiAutoEnabled) return@collect
+                if (liveScene == CinemaSceneType.AUTO_STANDARD) return@collect
+                val bass = audioBeatVisualizerEngine.bassImpactLevel.value
+                val shake = if (current.cinemaCrashShakeEnabled) liveScene.shakeIntensity else 0f
+                val rate = if (current.cinemaAutoSlowMoEnabled) liveScene.recommendedSlowMoRate else 1.0f
+                _cinemaImmersionState.value = _cinemaImmersionState.value.copy(
+                    activeScene = liveScene,
+                    slowMotionRate = rate,
+                    liveShakeIntensity = shake,
+                    liveBassLevel = bass,
+                    aiAnalysisNote = "Live Audio AI detected: ${liveScene.label} (Bass ${(bass * 100).toInt()}%)"
                 )
+                syncSceneAudioDsp(current)
+                syncCrossAppEdgeOverlay(current)
             }
         }
     }
 
     private fun syncSceneAudioDsp(current: LauncherSettingsState = settings.value) {
+        val cinema = _cinemaImmersionState.value
         audioBassSceneEngine.applySceneAudio(
-            cinematicMode = current.cinematicModeEnabled,
+            cinematicMode = current.cinematicModeEnabled || _activeOverlay.value is OverlayScreen.SmartTubeCinema,
             musicMode = current.musicModeEnabled,
             signalMode = current.edgeSignalMode,
-            bluetoothSpeakerConnected = _bluetoothStatus.value.isSpeakerConnected
+            bluetoothSpeakerConnected = _bluetoothStatus.value.isSpeakerConnected,
+            cinemaScene = cinema.activeScene,
+            bassPercent = current.cinemaBassPercent,
+            surroundPercent = current.cinemaSurroundPercent,
+            stereoBalance = current.cinemaStereoBalance,
+            cinemaAiEnabled = current.cinemaAiAutoEnabled
         )
     }
 
@@ -353,6 +394,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             overlay !is OverlayScreen.VideoPlayer &&
             overlay !is OverlayScreen.GuidanceVideo &&
             overlay !is OverlayScreen.SmartTubePlayer &&
+            overlay !is OverlayScreen.SmartTubeCinema &&
             overlay !is OverlayScreen.VoiceAssistant &&
             overlay !is OverlayScreen.BetaLock
 
@@ -376,20 +418,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val hasPerm = EdgeLightingOverlayService.canDrawOverlay(app)
         _overlayPermissionGranted.value = hasPerm
         val lowRam = isLowRamSafeActive(current)
-        val shouldGlow = current.crossAppEdgeOverlayEnabled &&
-            hasPerm &&
-            (current.partyModeEnabled || current.edgeSignalMode != EdgeSignalMode.NONE)
-        val accentArgb = if (current.edgeLightingStyle == EdgeLightingStyle.RAINBOW_CUSTOM || !current.autoColorAdjustEnabled) {
-            AndroidColor.HSVToColor(floatArrayOf(current.rainbowHueDegrees.coerceIn(0f, 360f), 0.90f, 1f))
-        } else {
-            (_focusedApp.value?.accentColor ?: 0xFFFFFFFFL).toInt()
+        val cinema = _cinemaImmersionState.value
+        val shouldGlow = hasPerm && (
+            (current.crossAppEdgeOverlayEnabled && (current.partyModeEnabled || current.edgeSignalMode != EdgeSignalMode.NONE)) ||
+                (current.cinemaAiAutoEnabled && (current.cinematicModeEnabled || current.crossAppEdgeOverlayEnabled))
+            )
+        val accentArgb = when {
+            cinema.activeScene != CinemaSceneType.AUTO_STANDARD -> cinema.activeScene.accentHex.toInt()
+            current.edgeLightingStyle == EdgeLightingStyle.RAINBOW_CUSTOM || !current.autoColorAdjustEnabled ->
+                AndroidColor.HSVToColor(floatArrayOf(current.rainbowHueDegrees.coerceIn(0f, 360f), 0.90f, 1f))
+            else -> (_focusedApp.value?.accentColor ?: 0xFFFFFFFFL).toInt()
         }
         EdgeLightingOverlayService.syncServiceState(
             context = app,
             enabled = shouldGlow,
             style = current.edgeLightingStyle,
             accentColorArgb = accentArgb,
-            lowRamSafe = lowRam
+            lowRamSafe = lowRam,
+            cinemaScene = cinema.activeScene,
+            cinemaAiAuto = current.cinemaAiAutoEnabled,
+            crashShakeEnabled = current.cinemaCrashShakeEnabled,
+            detectedAppLabel = cinema.detectedAppLabel
         )
     }
 
@@ -515,6 +564,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             OverlayScreen.WallpaperPicker -> "Wallpapers opened"
             OverlayScreen.GuidanceVideo -> "SmartTube Guidance Player opened"
             is OverlayScreen.SmartTubePlayer -> "SmartTube Player opened"
+            is OverlayScreen.SmartTubeCinema -> "Inbuilt SmartTube Cinema with AI Scene Lighting and Surround Bass opened"
             OverlayScreen.ScreenSaver -> "CleanYourTV Screen Saver active"
             OverlayScreen.NumberShortcuts -> "Accessibility Number Shortcuts opened"
             OverlayScreen.Onboarding -> "Welcome to iHome Apple. Choose language and user profile."
@@ -920,6 +970,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         speakIfBlindAssist("Opening ${item.label}")
         if (item.isBuiltInUtility) {
             when (item.builtInAction) {
+                BuiltInTileAction.SMARTTUBE_CINEMA -> openOverlay(OverlayScreen.SmartTubeCinema())
                 BuiltInTileAction.BUTTON_MAPPER -> openOverlay(OverlayScreen.ButtonMapper)
                 BuiltInTileAction.FILE_BROWSER -> openOverlay(OverlayScreen.FileBrowser)
                 BuiltInTileAction.VIDEO_PLAYER -> openOverlay(OverlayScreen.VideoPlayer())
@@ -948,9 +999,139 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun launchExternalAppSafe(item: LauncherAppItem) {
+        val current = settings.value
+        if (current.cinemaAiAutoEnabled || current.cinematicModeEnabled) {
+            _cinemaImmersionState.value = _cinemaImmersionState.value.copy(
+                detectedAppLabel = item.label,
+                aiAnalysisNote = "AI Cinema Immersion active for ${item.label} (Surround Bass + Edge Lighting + Crash Shake)"
+            )
+            syncSceneAudioDsp(current)
+            syncCrossAppEdgeOverlay(current)
+            analyzeCinemaMediaWithGemini(mediaTitle = "${item.label} streaming session", appLabel = item.label)
+        }
         val result = appsRepository.launchApp(item.packageName)
         if (result.isFailure) {
             showBanner("Unable to launch ${item.label}: ${result.exceptionOrNull()?.localizedMessage ?: "App unavailable"}")
+        }
+    }
+
+    // Real Google Gemini AI Scene & App Analyzer for SmartTube Cinema + Launched Streaming Apps
+    fun analyzeCinemaMediaWithGemini(mediaTitle: String, appLabel: String = "SmartTube Cinema") {
+        val cleanTitle = mediaTitle.trim()
+        if (cleanTitle.isBlank()) return
+        cinemaGeminiJob?.cancel()
+        cinemaGeminiJob = viewModelScope.launch {
+            _cinemaImmersionState.value = _cinemaImmersionState.value.copy(
+                detectedAppLabel = appLabel,
+                detectedMediaTitle = cleanTitle,
+                isAnalyzingWithGemini = true
+            )
+            val current = settings.value
+            val quickLocalScene = quickClassifyTitleLocally(cleanTitle)
+            if (quickLocalScene != CinemaSceneType.AUTO_STANDARD) {
+                applyCinemaSceneInternal(
+                    scene = quickLocalScene,
+                    slowMoRate = if (current.cinemaAutoSlowMoEnabled) quickLocalScene.recommendedSlowMoRate else 1.0f,
+                    shake = if (current.cinemaCrashShakeEnabled) quickLocalScene.shakeIntensity else 0f,
+                    note = "Instant AI Scene Match: ${quickLocalScene.label} ($cleanTitle)"
+                )
+            }
+            runCatching {
+                aiStudioRepository.analyzeCinemaSceneWithGemini(
+                    mediaTitle = cleanTitle,
+                    appLabel = appLabel,
+                    localeTag = current.voiceLocale.tag
+                )
+            }.onSuccess { profile ->
+                val latest = settings.value
+                applyCinemaSceneInternal(
+                    scene = profile.sceneType,
+                    slowMoRate = if (latest.cinemaAutoSlowMoEnabled) profile.slowMoRate else 1.0f,
+                    shake = if (latest.cinemaCrashShakeEnabled) profile.shakeIntensity else 0f,
+                    note = "Gemini AI: ${profile.reason}"
+                )
+            }.onFailure {
+                _cinemaImmersionState.value = _cinemaImmersionState.value.copy(isAnalyzingWithGemini = false)
+            }
+        }
+    }
+
+    private fun quickClassifyTitleLocally(title: String): CinemaSceneType {
+        val lower = title.lowercase()
+        return when {
+            lower.contains("crash") || lower.contains("car flip") || lower.contains("accident") ||
+                lower.contains("chase") || lower.contains("stunt") || lower.contains("vandi") ||
+                title.contains("വണ്ടി") -> CinemaSceneType.VEHICLE_CRASH_FLIP
+            lower.contains("kill") || lower.contains("fight") || lower.contains("action") ||
+                lower.contains("thriller") || lower.contains("war") || lower.contains("shoot") ->
+                CinemaSceneType.ACTION_KILLING
+            lower.contains("roman") || lower.contains("love") || lower.contains("slow") ||
+                lower.contains("melody") || lower.contains("kiss") -> CinemaSceneType.ROMANTIC_SLOW_MO
+            else -> CinemaSceneType.AUTO_STANDARD
+        }
+    }
+
+    fun selectCinemaScene(scene: CinemaSceneType) {
+        val current = settings.value
+        val slowMo = if (current.cinemaAutoSlowMoEnabled) scene.recommendedSlowMoRate else 1.0f
+        val shake = if (current.cinemaCrashShakeEnabled) scene.shakeIntensity else 0f
+        applyCinemaSceneInternal(
+            scene = scene,
+            slowMoRate = slowMo,
+            shake = shake,
+            note = "Active Scene: ${scene.label} • Bass ${current.cinemaBassPercent}% • Surround ${current.cinemaSurroundPercent}%"
+        )
+        showBanner("Cinema AI: ${scene.badge}")
+    }
+
+    private fun applyCinemaSceneInternal(
+        scene: CinemaSceneType,
+        slowMoRate: Float,
+        shake: Float,
+        note: String
+    ) {
+        _cinemaImmersionState.value = _cinemaImmersionState.value.copy(
+            activeScene = scene,
+            slowMotionRate = slowMoRate.coerceIn(0.5f, 1.25f),
+            liveShakeIntensity = shake.coerceIn(0f, 1f),
+            aiAnalysisNote = note,
+            isAnalyzingWithGemini = false
+        )
+        syncSceneAudioDsp()
+        syncCrossAppEdgeOverlay()
+    }
+
+    fun setCinemaSlowMotionRate(rate: Float) {
+        val clamped = rate.coerceIn(0.5f, 1.25f)
+        _cinemaImmersionState.value = _cinemaImmersionState.value.copy(
+            slowMotionRate = clamped,
+            aiAnalysisNote = if (clamped < 0.95f) "Cinematic Slow-Motion active (${clamped}x)" else "Normal playback speed (1.0x)"
+        )
+        showBanner("SmartTube Speed: ${clamped}x")
+    }
+
+    fun updateCinemaAudioSettings(
+        aiAutoEnabled: Boolean? = null,
+        bassPercent: Int? = null,
+        surroundPercent: Int? = null,
+        stereoBalance: Float? = null,
+        autoSlowMoEnabled: Boolean? = null,
+        crashShakeEnabled: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            preferencesRepository.saveCinemaAudioSettings(
+                aiAutoEnabled = aiAutoEnabled,
+                bassPercent = bassPercent,
+                surroundPercent = surroundPercent,
+                stereoBalance = stereoBalance,
+                autoSlowMoEnabled = autoSlowMoEnabled,
+                crashShakeEnabled = crashShakeEnabled
+            )
+            if (crashShakeEnabled == false) {
+                _cinemaImmersionState.value = _cinemaImmersionState.value.copy(liveShakeIntensity = 0f)
+            }
+            syncSceneAudioDsp()
+            syncCrossAppEdgeOverlay()
         }
     }
 
@@ -1229,9 +1410,45 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return true
         }
 
-        val mapping = settings.value.buttonMappings.firstOrNull { it.keyCode == code }
-        if (mapping != null && mapping.actionType != MappedActionType.NONE) {
-            executeMappedAction(mapping)
+        val matchingKeyEntries = settings.value.buttonMappings.filter {
+            it.keyCode == code && it.actionType != MappedActionType.NONE
+        }
+        if (matchingKeyEntries.isNotEmpty()) {
+            val hasMultiPress = matchingKeyEntries.any { it.pressCount > 1 }
+            if (!hasMultiPress) {
+                executeMappedAction(matchingKeyEntries.first())
+                return true
+            }
+            // Rock-solid 420ms Multi-Press (1x / 2x / 3x) accumulator!
+            if (multiPressKeyCode == code) {
+                multiPressCount = (multiPressCount + 1).coerceAtMost(3)
+            } else {
+                multiPressKeyCode = code
+                multiPressCount = 1
+            }
+            multiPressJob?.cancel()
+            val maxConfigured = matchingKeyEntries.maxOf { it.pressCount }
+            if (multiPressCount >= maxConfigured) {
+                val chosen = matchingKeyEntries.firstOrNull { it.pressCount == multiPressCount }
+                    ?: matchingKeyEntries.first()
+                multiPressKeyCode = -1
+                multiPressCount = 0
+                executeMappedAction(chosen)
+            } else {
+                val capturedCode = code
+                val capturedCount = multiPressCount
+                multiPressJob = viewModelScope.launch {
+                    delay(420L)
+                    multiPressKeyCode = -1
+                    multiPressCount = 0
+                    val chosen = settings.value.buttonMappings.firstOrNull {
+                        it.keyCode == capturedCode && it.pressCount == capturedCount && it.actionType != MappedActionType.NONE
+                    } ?: settings.value.buttonMappings.firstOrNull {
+                        it.keyCode == capturedCode && it.actionType != MappedActionType.NONE
+                    }
+                    if (chosen != null) executeMappedAction(chosen)
+                }
+            }
             return true
         }
 
@@ -1353,6 +1570,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun executeMappedAction(mapping: ButtonMappingEntry) {
         when (mapping.actionType) {
+            MappedActionType.OPEN_SMARTTUBE_CINEMA -> openOverlay(OverlayScreen.SmartTubeCinema())
             MappedActionType.OPEN_SEARCH -> openOverlay(OverlayScreen.Search)
             MappedActionType.OPEN_VOICE -> openOverlay(OverlayScreen.VoiceAssistant)
             MappedActionType.OPEN_AI_STUDIO -> openOverlay(OverlayScreen.AiStudio)
@@ -1362,9 +1580,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             MappedActionType.OPEN_TV_CLEANER -> openOverlay(OverlayScreen.TvCleaner)
             MappedActionType.OPEN_APP_HUB -> openOverlay(OverlayScreen.AppHub)
             MappedActionType.OPEN_GUIDANCE_VIDEO -> openOverlay(OverlayScreen.GuidanceVideo)
+            MappedActionType.TOGGLE_CINEMA_AI -> {
+                val next = !settings.value.cinemaAiAutoEnabled
+                updateCinemaAudioSettings(aiAutoEnabled = next)
+                showBanner(if (next) "AI Cinema Lighting, Bass & Scene Engine ON" else "AI Cinema Engine OFF")
+            }
+            MappedActionType.TOGGLE_SLOW_MOTION -> {
+                val cur = _cinemaImmersionState.value.slowMotionRate
+                setCinemaSlowMotionRate(if (cur < 0.95f) 1.0f else 0.75f)
+            }
+            MappedActionType.TRIGGER_VEHICLE_CRASH_FX -> {
+                val next = if (_cinemaImmersionState.value.activeScene == CinemaSceneType.VEHICLE_CRASH_FLIP) {
+                    CinemaSceneType.AUTO_STANDARD
+                } else {
+                    CinemaSceneType.VEHICLE_CRASH_FLIP
+                }
+                selectCinemaScene(next)
+            }
             MappedActionType.LAUNCH_APP -> {
                 if (mapping.targetPackage.isBlank()) {
-                    showBanner("No target app set for ${mapping.keyName}.")
+                    showBanner("No target app set for ${mapping.keyName} (${mapping.pressLabel()}).")
                 } else {
                     val result = appsRepository.launchApp(mapping.targetPackage)
                     if (result.isFailure) {
@@ -1492,10 +1727,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             val current = settings.value.buttonMappings.toMutableList()
-            val idx = current.indexOfFirst { it.keyCode == updated.keyCode }
+            val idx = current.indexOfFirst { it.slotId == updated.slotId }
             if (idx >= 0) current[idx] = updated else current.add(updated)
             preferencesRepository.saveButtonMappings(current)
-            showBanner("Saved ${updated.keyName} -> ${updated.actionType.label}")
+            showBanner("Saved ${updated.keyName} (${updated.pressLabel()}) -> ${updated.targetLabel.ifBlank { updated.actionType.label }}")
+        }
+    }
+
+    fun deleteButtonMapping(target: ButtonMappingEntry) {
+        viewModelScope.launch {
+            val current = settings.value.buttonMappings.filterNot { it.slotId == target.slotId }
+            preferencesRepository.saveButtonMappings(current)
+            showBanner("Removed ${target.keyName} (${target.pressLabel()})")
         }
     }
 
@@ -1503,7 +1746,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferencesRepository.saveButtonMappings(ProtectedRemoteKeys.defaultRemappableKeys)
             preferencesRepository.setLaunchOnBoot("", "None (Stay on iHome Apple)")
-            showBanner("Button mappings & Launch on Boot reset to defaults.")
+            showBanner("Multi-Press Button mappings & Launch on Boot reset to defaults.")
         }
     }
 
