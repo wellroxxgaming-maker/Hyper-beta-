@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">iHome Remote</string>
+    <string name="companion_subtitle">Bluetooth &amp; Wi-Fi Voice • Wireless TV Updates • TV Off Reminders</string>
+    <string name="reminder_channel_name">TV Turn-Off Reminders</string>
+    <string name="reminder_channel_desc">Alerts when it is time to turn off your Android TV</string>
+    <string name="update_channel_name">Wireless TV Updates</string>
+    <string name="update_channel_desc">Notifications when a new iHome Apple TV update is ready to send via Wireless Debugging</string>
+</resources>

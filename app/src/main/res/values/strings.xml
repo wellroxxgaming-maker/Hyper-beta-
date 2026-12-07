@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">iHome Apple</string>
+    <string name="companion_subtitle">CleanUI Mobile Companion • WELL ROXX GAMING</string>
+    <string name="tab_remote">Remote</string>
+    <string name="tab_connect">Connect</string>
+    <string name="tab_updates">Updates</string>
+    <string name="tab_reminders">Reminders</string>
+    <string name="voice_hint">Tap mic to speak in Malayalam, Hindi, or English to your TV</string>
+    <string name="reminder_channel_name">TV Sleep &amp; Off Reminders</string>
+    <string name="reminder_channel_desc">Alerts you at the exact scheduled time to turn off your Android TV</string>
+    <string name="update_channel_name">Wireless TV Updates</string>
+    <string name="update_channel_desc">Notifies when a new iHome Apple TV update is ready via Wireless Debugging</string>
+
+    <!-- Retained resource IDs for build compatibility -->
+    <string name="launcher_subtitle">Hyper TV Launcher Beta</string>
+    <string name="builder_credit">WELL ROXX GAMING</string>
+    <string name="creator_channel_name">Trucker of Well ROXX</string>
+    <string name="creator_subscribe_cta">Subscribe Channel</string>
+    <string name="hud_ai">AI</string>
+    <string name="hud_wifi">Wi-Fi</string>
+    <string name="hud_ethernet">Ethernet</string>
+    <string name="hud_offline">Offline</string>
+    <string name="hud_settings">Settings</string>
+    <string name="hud_search_mobile_cd">Search TV and mobile apps</string>
+    <string name="hud_voice_cd">Open voice assistant</string>
+    <string name="greeting_morning">GOOD MORNING</string>
+    <string name="greeting_afternoon">GOOD AFTERNOON</string>
+    <string name="greeting_evening">GOOD EVENING</string>
+    <string name="greeting_night">GOOD NIGHT</string>
+    <string name="settings_title">Quick Settings</string>
+    <string name="search_placeholder">Search TV &amp; mobile apps…</string>
+    <string name="search_mobile_notice">Mobile companion search</string>
+    <string name="ai_studio_title">AI Studio</string>
+    <string name="voice_title">Voice Engine (EN / മലയാളം / हिन्दी)</string>
+    <string name="button_mapper_title">Button Mapper &amp; Boot</string>
+    <string name="video_player_title">Built-In Video Player</string>
+    <string name="file_browser_title">TV File Browser</string>
+    <string name="tv_cleaner_title">Clear Storage TV and Performance</string>
+    <string name="app_hub_title">Aptoide &amp; SmartTube Hub</string>
+    <string name="wallpaper_picker_title">CleanYourTV &amp; Live Wallpapers</string>
+    <string name="guidance_video_title">iHome Apple Guidance Video</string>
+    <string name="onboarding_lets_go">Let\'s Go</string>
+    <string name="back_cd">Back</string>
+    <string name="accessibility_voice_engine_desc">Companion voice readout helper</string>
+</resources>

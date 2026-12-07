@@ -1,0 +1,6 @@
+{
+  "name": "iHome Apple",
+  "description": "Universal Android TV Launcher (Hyper TV Launcher Beta) by WELL ROXX GAMING with inbuilt full-time Google Gemini AI, CleanYourTV B&W UI, Screen Saver, App Icon Flowing Effect, SmartTube-style player, Accessibility Number Shortcuts, Button Remapper, Audio-Reactive Party Edge Lighting, Clear Storage TV, Shizuku Debloater, and Companion Mobile Remote APK.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
